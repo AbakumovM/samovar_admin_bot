@@ -21,6 +21,9 @@ from src.apps.reachability.controllers.scheduler.pass_runner import PointTracker
 from src.apps.reachability.controllers.scheduler.tasks import reachability_task
 from src.apps.reachability.controllers.telegram.handlers import router as reachability_router
 from src.apps.reachability.ioc import ReachabilityAdaptersProvider
+from src.apps.torrent_blocker.controllers.scheduler.tasks import torrent_alerts_task
+from src.apps.torrent_blocker.controllers.telegram.handlers import router as torrent_router
+from src.apps.torrent_blocker.ioc import TorrentBlockerAdaptersProvider
 from src.apps.users.controllers.scheduler.tasks import traffic_monitoring_task
 from src.apps.users.controllers.telegram.handlers import router as users_router
 from src.apps.users.ioc import UserTrafficAdaptersProvider
@@ -136,6 +139,7 @@ async def main() -> None:
         AntifraudAdaptersProvider(),
         AntifraudInteractorsProvider(),
         ReachabilityAdaptersProvider(),
+        TorrentBlockerAdaptersProvider(),
     )
     setup_dishka(container=container, router=dp)
 
@@ -145,6 +149,7 @@ async def main() -> None:
     dp.include_router(billing_router)
     dp.include_router(antifraud_router)
     dp.include_router(reachability_router)
+    dp.include_router(torrent_router)
 
     notify = await _make_notify_fn(bot, config.admin_ids)
 
@@ -187,6 +192,7 @@ async def main() -> None:
         traffic_monitoring_task(config, session_factory, raw_client, bot),
         billing_alert_task(config, sdk, bot),
         reachability_task(config, session_factory, raw_client, bot, reachability_tracker),
+        torrent_alerts_task(config, session_factory, raw_client, bot),
         antifraud_scan_task(
             config,
             session_factory,
