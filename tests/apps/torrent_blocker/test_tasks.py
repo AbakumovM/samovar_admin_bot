@@ -214,3 +214,57 @@ async def test_scheduled_check_survives_iteration_error() -> None:
         assert (
             await tasks.run_scheduled_check(MagicMock(), MagicMock(), MagicMock(), MagicMock()) == 0
         )
+
+
+async def test_fetch_asks_panel_for_newest_first() -> None:
+    calls: list[str] = []
+    client = _panel([[_record(1)]], {}, calls)
+
+    async def known(ids: list[int]) -> set[int]:
+        return set()
+
+    await tasks.fetch_reports(client, 100, known)
+    params = httpx.URL(calls[0]).params
+    assert params["sorting"] == '[{"id":"id","desc":true}]'
+
+
+async def test_one_user_failure_does_not_lose_other_cards() -> None:
+    store = _Store()
+    bot = MagicMock()
+    bot.send_message = AsyncMock()
+    client = _panel(
+        [[_record(2, user_id=7), _record(1, user_id=42)]], {42: {"telegramId": 555}}, []
+    )
+
+    async def traffic(session: object, user_uuid: str, today: object) -> None:
+        if user_uuid == "7":
+            raise RuntimeError("db down")
+
+    with (
+        patch(f"{_MOD}.PostgresTorrentReportView", side_effect=store.view),
+        patch(f"{_MOD}.PostgresTorrentReportGateway", side_effect=store.gateway),
+        patch(f"{_MOD}.get_traffic_summary", side_effect=traffic),
+    ):
+        assert await tasks.run_torrent_check(_config(), _session_factory(), client, bot) == 1
+    assert "42" in store.notified
+    assert "7" not in store.notified
+
+
+async def test_non_numeric_telegram_id_means_no_button() -> None:
+    bot, sent = await _run(_Store(), [[_record(1)]], users={42: {"telegramId": "abc"}})
+    assert sent == 1
+    assert bot.send_message.await_args.kwargs["reply_markup"] is None
+
+
+async def test_no_cooldown_when_no_admin_got_the_card() -> None:
+    store = _Store()
+    bot = MagicMock()
+    bot.send_message = AsyncMock(side_effect=RuntimeError("telegram down"))
+    client = _panel([[_record(1)]], {42: {"telegramId": 555}}, [])
+    with (
+        patch(f"{_MOD}.PostgresTorrentReportView", side_effect=store.view),
+        patch(f"{_MOD}.PostgresTorrentReportGateway", side_effect=store.gateway),
+        patch(f"{_MOD}.get_traffic_summary", AsyncMock(return_value=None)),
+    ):
+        assert await tasks.run_torrent_check(_config(), _session_factory(), client, bot) == 0
+    assert "42" not in store.notified

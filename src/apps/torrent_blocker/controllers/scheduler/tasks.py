@@ -24,7 +24,9 @@ from src.config import Config
 logger = logging.getLogger(__name__)
 
 _REPORTS_PATH = "/node-plugins/torrent-blocker"
-_MAX_PAGES = 20  # the panel's sort order is unverified — cap the scan either way
+_MAX_PAGES = 20  # cap a backlog scan
+# Explicit newest-first: stopping at the first all-known page is only right in this order.
+_SORT_NEWEST_FIRST = '[{"id":"id","desc":true}]'
 
 
 async def fetch_reports(
@@ -36,7 +38,8 @@ async def fetch_reports(
     reports: list[TorrentReport] = []
     for page in range(_MAX_PAGES):
         response = await raw_client.get(
-            _REPORTS_PATH, params={"start": page * page_size, "size": page_size}
+            _REPORTS_PATH,
+            params={"start": page * page_size, "size": page_size, "sorting": _SORT_NEWEST_FIRST},
         )
         response.raise_for_status()
         records = response.json()["response"]["records"]
@@ -55,10 +58,10 @@ async def resolve_telegram_id(raw_client: httpx.AsyncClient, remnawave_id: int) 
         response = await raw_client.get(f"/users/{remnawave_id}")
         response.raise_for_status()
         telegram_id = response.json()["response"].get("telegramId")
-    except (httpx.HTTPError, ValueError, KeyError) as e:
+        return int(telegram_id) if telegram_id is not None else None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         logger.warning("Torrent: telegramId lookup failed for user %d: %s", remnawave_id, e)
         return None
-    return int(telegram_id) if telegram_id is not None else None
 
 
 def make_block_keyboard(remnawave_id: int, telegram_id: int) -> InlineKeyboardMarkup:
@@ -76,12 +79,54 @@ def make_block_keyboard(remnawave_id: int, telegram_id: int) -> InlineKeyboardMa
 
 async def _send_to_admins(
     bot: Bot, admin_ids: list[int], text: str, keyboard: InlineKeyboardMarkup | None
-) -> None:
+) -> int:
+    delivered = 0
     for admin_id in admin_ids:
         try:
             await bot.send_message(admin_id, text, reply_markup=keyboard)
+            delivered += 1
         except Exception as e:
             logger.error("Failed to send torrent alert to admin %s: %s", admin_id, e)
+    return delivered
+
+
+async def _alert_user(
+    config: Config,
+    session_factory: async_sessionmaker,  # type: ignore[type-arg]
+    raw_client: httpx.AsyncClient,
+    bot: Bot,
+    user_uuid: str,
+    report: TorrentReport,
+    now: datetime,
+) -> bool:
+    """Send one user's card unless in cooldown. True if at least one admin got it."""
+    async with session_factory() as session:
+        view = PostgresTorrentReportView(session)
+        cooldown = timedelta(hours=config.torrent_alert_cooldown_hours)
+        if not should_alert(await view.last_notified(user_uuid), now, cooldown):
+            return False
+        counts = await view.counts(user_uuid, now)
+        summary = await get_traffic_summary(session, user_uuid, now.date())
+
+    telegram_id = await resolve_telegram_id(raw_client, report.remnawave_user_id)
+    alert = TorrentAlert(
+        report=report,
+        counts=counts,
+        telegram_id=telegram_id,
+        traffic=TrafficSummary(*summary) if summary is not None else None,
+    )
+    keyboard = (
+        make_block_keyboard(report.remnawave_user_id, telegram_id)
+        if telegram_id is not None
+        else None
+    )
+    if not await _send_to_admins(bot, config.admin_ids, format_alert(alert), keyboard):
+        return False  # no cooldown: retry on this user's next report
+
+    async with session_factory() as session:
+        async with session.begin():
+            await PostgresTorrentReportGateway(session).mark_notified(user_uuid, now)
+    return True
 
 
 async def run_torrent_check(
@@ -95,7 +140,6 @@ async def run_torrent_check(
     Panel and Telegram calls stay outside open transactions (TX-02).
     """
     now = datetime.now(UTC)
-    cooldown = timedelta(hours=config.torrent_alert_cooldown_hours)
 
     async def known(ids: list[int]) -> set[int]:
         async with session_factory() as session:
@@ -108,31 +152,12 @@ async def run_torrent_check(
 
     sent = 0
     for user_uuid, report in latest_per_user(new).items():
-        async with session_factory() as session:
-            view = PostgresTorrentReportView(session)
-            if not should_alert(await view.last_notified(user_uuid), now, cooldown):
-                continue
-            counts = await view.counts(user_uuid, now)
-            summary = await get_traffic_summary(session, user_uuid, now.date())
-
-        telegram_id = await resolve_telegram_id(raw_client, report.remnawave_user_id)
-        alert = TorrentAlert(
-            report=report,
-            counts=counts,
-            telegram_id=telegram_id,
-            traffic=TrafficSummary(*summary) if summary is not None else None,
-        )
-        keyboard = (
-            make_block_keyboard(report.remnawave_user_id, telegram_id)
-            if telegram_id is not None
-            else None
-        )
-        await _send_to_admins(bot, config.admin_ids, format_alert(alert), keyboard)
-
-        async with session_factory() as session:
-            async with session.begin():
-                await PostgresTorrentReportGateway(session).mark_notified(user_uuid, now)
-        sent += 1
+        # Reports are already stored: a crash here must not cost the other users' cards.
+        try:
+            if await _alert_user(config, session_factory, raw_client, bot, user_uuid, report, now):
+                sent += 1
+        except Exception:
+            logger.exception("Torrent: alert for user %s failed", user_uuid)
     if new:
         logger.info("Torrent check: %d new reports, %d cards sent", len(new), sent)
     return sent
