@@ -122,6 +122,10 @@ class Config(BaseSettings):
     reachability_ssh_key_path: str = "/run/secrets/probe_key"
     reachability_ssh_known_hosts_path: str = "/run/secrets/probe_known_hosts"
     reachability_ssh_user: str = "root"
+    torrent_alerts_enabled: bool = False
+    torrent_alerts_interval_seconds: int = 300
+    torrent_alert_cooldown_hours: float = 6.0
+    torrent_alerts_page_size: int = 100
 
     @field_validator(
         "antifraud_ignored_node_uuids",

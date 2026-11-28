@@ -5,12 +5,17 @@ from src.apps.torrent_blocker.domain.models import TorrentReport
 
 
 def parse_report(record: dict[str, Any]) -> TorrentReport:
-    """One record of GET /node-plugins/torrent-blocker (panel ids come as floats)."""
+    """One record of GET /node-plugins/torrent-blocker (panel ids come as floats).
+
+    Panel 3.2.3 users have no uuid — the numeric id is the stable key, stored as
+    `user_uuid` the same way the `users` domain does (str of the id).
+    """
     report = record["report"]
+    user_id = int(record["userId"])
     return TorrentReport(
         report_id=int(record["id"]),
-        remnawave_user_id=int(record["userId"]),
-        user_uuid=str(record["user"]["uuid"]),
+        remnawave_user_id=user_id,
+        user_uuid=str(user_id),
         username=str(record["user"]["username"]),
         node_name=str(record["node"]["name"]),
         ip=str(report["actionReport"]["ip"]),

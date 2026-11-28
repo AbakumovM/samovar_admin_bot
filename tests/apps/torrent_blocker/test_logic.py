@@ -18,7 +18,7 @@ def _record(report_id: float = 7.0, user_id: float = 42.0) -> dict[str, Any]:
         "id": report_id,
         "userId": user_id,
         "nodeId": 3.0,
-        "user": {"uuid": "u-1", "username": "tg_x"},
+        "user": {"username": "tg_x"},
         "node": {"uuid": "n-1", "name": "RU-CASC-1", "countryCode": "RU"},
         "report": {
             "actionReport": {
@@ -57,7 +57,7 @@ def test_parse_report_reads_panel_record() -> None:
     report = parse_report(_record())
     assert report.report_id == 7
     assert report.remnawave_user_id == 42
-    assert report.user_uuid == "u-1"
+    assert report.user_uuid == "42"  # numeric panel id, as the users domain keys it
     assert report.username == "tg_x"
     assert report.node_name == "RU-CASC-1"
     assert report.ip == "1.2.3.4"
