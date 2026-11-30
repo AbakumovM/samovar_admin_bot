@@ -116,7 +116,7 @@ restart_attempts >= max_attempts → эскалация 🚨 + стоп (бол�
 видит. Раз в `REACHABILITY_INTERVAL_SECONDS` (±`REACHABILITY_JITTER_SECONDS`) бот берёт хосты
 панели с тегами из `REACHABILITY_HOST_TAGS` (CDN, LTE/белые списки и RU-6 не проверяются),
 резолвит адреса в IP и проверяет TCP + TLS-рукопожатие на каждый IP:
-- из точек в РФ (`REACHABILITY_POINTS`, по умолчанию RU-10 и TW2 — разные сети) по SSH:
+- из точек в РФ (`REACHABILITY_POINTS`, по умолчанию RU-10 (Aeza) и RU-CASC-2 (FirstVDS) — разные сети) по SSH:
   ключ админ-бота в `authorized_keys` точки привязан к `command=` и умеет только запускать
   `/opt/samovar-probe/probe.py` (копия `src/infrastructure/reachability/probe.py`, stdlib);
 - снаружи — тем же `probe.py` локально в админ-боте.
@@ -135,7 +135,7 @@ IP пропускается. Новый статус принимается по
 ### Выкатка проверки блокировок
 
 1. На прод-сервере админ-бота: `mkdir probe-secrets && ssh-keygen -t ed25519 -N "" -C admin-bot-probe -f probe-secrets/probe_key`,
-   `ssh-keyscan -t ed25519 193.233.245.212 141.133.187.45 > probe-secrets/probe_known_hosts`.
+   `ssh-keyscan -t ed25519 193.233.245.212 185.43.6.231 > probe-secrets/probe_known_hosts`.
    `probe-secrets/` монтируется в контейнер как `/run/secrets` (только чтение).
 2. На каждой точке: `mkdir -p /opt/samovar-probe`, скопировать `probe.py`, `chmod 755`, в
    `/root/.ssh/authorized_keys` строка
@@ -298,7 +298,7 @@ REACHABILITY_ENABLED=false                  # Проверка блокиров�
 REACHABILITY_INTERVAL_SECONDS=600           # Интервал прохода, ± REACHABILITY_JITTER_SECONDS=120
 REACHABILITY_CONFIRM_PASSES=2               # Сколько одинаковых проходов подряд для смены статуса
 REACHABILITY_REMINDER_HOURS=6               # Напоминание «🔁 Всё ещё заблокированы» не чаще раза в N часов на IP
-REACHABILITY_POINTS=[{"name":"RU-10","host":"193.233.245.212"},{"name":"TW2","host":"141.133.187.45"}]
+REACHABILITY_POINTS=[{"name":"RU-10","host":"193.233.245.212"},{"name":"RU-CASC-2","host":"185.43.6.231"}]
 REACHABILITY_HOST_TAGS=["SELF","GEMINI","GAME","SMART","SMART_MAIN","EXIT","SERVICE","TELEGRAM"]
 REACHABILITY_CONTROL_TARGETS=["github.com","www.microsoft.com","www.apple.com","www.cloudflare.com"]
 REACHABILITY_SSH_KEY_PATH=/run/secrets/probe_key   # + REACHABILITY_SSH_KNOWN_HOSTS_PATH, REACHABILITY_SSH_USER=root

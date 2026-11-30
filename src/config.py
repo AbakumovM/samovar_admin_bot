@@ -117,7 +117,7 @@ class Config(BaseSettings):
     ]
     reachability_points: list[ReachabilityPointConfig] = [
         ReachabilityPointConfig(name="RU-10", host="193.233.245.212"),
-        ReachabilityPointConfig(name="TW2", host="141.133.187.45"),
+        ReachabilityPointConfig(name="RU-CASC-2", host="185.43.6.231"),
     ]
     reachability_ssh_key_path: str = "/run/secrets/probe_key"
     reachability_ssh_known_hosts_path: str = "/run/secrets/probe_known_hosts"
