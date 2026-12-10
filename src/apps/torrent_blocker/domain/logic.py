@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from src.apps.torrent_blocker.domain.models import TorrentReport
@@ -34,17 +34,3 @@ def select_new(reports: list[TorrentReport], known_ids: set[int]) -> list[Torren
         seen.add(report.report_id)
         result.append(report)
     return result
-
-
-def latest_per_user(reports: list[TorrentReport]) -> dict[str, TorrentReport]:
-    latest: dict[str, TorrentReport] = {}
-    for report in reports:
-        current = latest.get(report.user_uuid)
-        if current is None or report.reported_at > current.reported_at:
-            latest[report.user_uuid] = report
-    return latest
-
-
-def should_alert(last_notified_at: datetime | None, now: datetime, cooldown: timedelta) -> bool:
-    """The plugin re-bans every few minutes while a user torrents — one card per cooldown."""
-    return last_notified_at is None or now - last_notified_at >= cooldown

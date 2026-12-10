@@ -82,6 +82,7 @@ restart_attempts >= max_attempts → эскалация 🚨 + стоп (бол�
 | `/antifraud_check` | Разовая проверка на шеринг подписки (не дожидаясь расписания) |
 | `/blocks` | IP нод, заблокированные или частично заблокированные из РФ |
 | `/blocks_check` | Внеочередная проверка блокировок IP |
+| `/torrents` | Пользователи, пойманные Torrent Blocker за 24 ч, с кнопкой блокировки |
 | `/restart <имя>` | Рестарт ноды |
 | `/restart_all` | Рестарт всех нод (с подтверждением) |
 | `/mute <имя> 30m\|1h\|24h` | Заглушить алерты |
@@ -221,19 +222,17 @@ ANTIFRAUD_IP_SLACK_MULTIPLIER)` — «жёсткий» (действие), вы�
 ## Torrent Blocker (торренты пользователей)
 
 `src/apps/torrent_blocker/`. Плагин ноды панели `TORRENT-BLOCK-ENTRY` (сейчас на RU-CASC-1) при
-торрент-рукопожатии банит IP клиента на 900 с и пишет отчёт. Раз в
-`TORRENT_ALERTS_INTERVAL_SECONDS` (по умолчанию 300) бот читает новые отчёты
-`GET /node-plugins/torrent-blocker` (страницами по `TORRENT_ALERTS_PAGE_SIZE`, не больше 20 страниц,
-дедупликация по id отчёта), сохраняет их в `torrent_blocker_reports` и шлёт админам карточку:
-пользователь, Telegram, нода, IP, назначение, «Поймали: N раз за 24 ч, всего M», трафик за сегодня
-и обычный суточный (из `users.public`, весь трафик, не только торрент). Про одного пользователя —
-не чаще раза в `TORRENT_ALERT_COOLDOWN_HOURS` (6 ч): плагин банит каждые 15 мин, пока тот качает,
-остальные отчёты только копятся в счётчике. Кнопка «🚫 Заблокировать» (`torrent_block:`) — как в
-алертах трафика: `POST /internal/users/{telegram_id}/block` на samovarbot + `POST /connections/drop`.
-Нет Telegram ID — карточка без кнопки. Автобана нет. Пользователь — по числовому `userId` отчёта
-(в панели 3.2.3 у пользователей нет uuid; тот же ключ, что `user_uuid` в таблицах трафика).
-Плагин ставить только на входы, где видны реальные IP клиентов: на выходе каскада он забанит IP
-входа целиком. По умолчанию выключено (`TORRENT_ALERTS_ENABLED=false`).
+торрент-рукопожатии банит IP клиента на 900 с и пишет отчёт. Фоновых алертов нет — только команда
+`/torrents`: бот читает новые отчёты `GET /node-plugins/torrent-blocker` (страницами по
+`TORRENT_ALERTS_PAGE_SIZE`, не больше 20 страниц, дедупликация по id отчёта), сохраняет их в
+`torrent_blocker_reports` и присылает по карточке на каждого пользователя, пойманного за последние
+24 ч (свежие первыми, не больше 10): пользователь, Telegram, нода, IP, назначение, «Поймали: N раз
+за 24 ч, всего M», трафик за сегодня и обычный суточный (из `users.public`, весь трафик, не только
+торрент). Кнопка «🚫 Заблокировать» (`torrent_block:`) — как в алертах трафика:
+`POST /internal/users/{telegram_id}/block` на samovarbot + `POST /connections/drop`. Нет Telegram
+ID — карточка без кнопки. Пользователь — по числовому `userId` отчёта (в панели 3.2.3 у
+пользователей нет uuid; тот же ключ, что `user_uuid` в таблицах трафика). Плагин ставить только на
+входы, где видны реальные IP клиентов: на выходе каскада он забанит IP входа целиком.
 
 ## БД (таблицы)
 
@@ -246,7 +245,7 @@ ANTIFRAUD_IP_SLACK_MULTIPLIER)` — «жёсткий» (действие), вы�
 - `antifraud_notified_users` — cooldown уведомлений антифрода (remnawave_id, notified_at, soft_notified_at)
 - `antifraud_violation_counts` — накопление нарушений антифрода перед алертом (remnawave_id, count, window_expires_at)
 - `torrent_blocker_reports` — отчёты Torrent Blocker (report_id, user_uuid, remnawave_user_id, username, node_name, ip, destination, network, reported_at)
-- `torrent_blocker_alerts` — когда последний раз слали карточку о пользователе (user_uuid, notified_at)
+- `torrent_blocker_alerts` — не используется (остался от фоновых алертов, удалить отдельной миграцией)
 - `ip_reachability_state` — статус доступности IP плиток из РФ (ip, status, pending_status, pending_count, last_results, changed_at, checked_at, notified_at)
 
 ## Конфиг (.env)
@@ -302,10 +301,7 @@ REACHABILITY_POINTS=[{"name":"RU-10","host":"193.233.245.212"},{"name":"RU-CASC-
 REACHABILITY_HOST_TAGS=["SELF","GEMINI","GAME","SMART","SMART_MAIN","EXIT","SERVICE","TELEGRAM"]
 REACHABILITY_CONTROL_TARGETS=["github.com","www.microsoft.com","www.apple.com","www.cloudflare.com"]
 REACHABILITY_SSH_KEY_PATH=/run/secrets/probe_key   # + REACHABILITY_SSH_KNOWN_HOSTS_PATH, REACHABILITY_SSH_USER=root
-TORRENT_ALERTS_ENABLED=false                # Карточки Torrent Blocker, по умолчанию: false
-TORRENT_ALERTS_INTERVAL_SECONDS=300         # Интервал опроса отчётов панели
-TORRENT_ALERT_COOLDOWN_HOURS=6              # Не чаще одной карточки о пользователе за N часов
-TORRENT_ALERTS_PAGE_SIZE=100                # Размер страницы отчётов
+TORRENT_ALERTS_PAGE_SIZE=100                # Размер страницы отчётов Torrent Blocker для /torrents
 ```
 
 **Важно**: `ADMIN_IDS` должен быть в JSON-формате `[id1,id2]`.

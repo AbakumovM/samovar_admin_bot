@@ -1,16 +1,10 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
-from src.apps.torrent_blocker.domain.logic import (
-    latest_per_user,
-    parse_report,
-    select_new,
-    should_alert,
-)
+from src.apps.torrent_blocker.domain.logic import parse_report, select_new
 from src.apps.torrent_blocker.domain.models import TorrentReport
 
 NOW = datetime(2026, 11, 28, 15, 40, tzinfo=UTC)
-COOLDOWN = timedelta(hours=6)
 
 
 def _record(report_id: float = 7.0, user_id: float = 42.0) -> dict[str, Any]:
@@ -70,23 +64,3 @@ def test_parse_report_reads_panel_record() -> None:
 def test_select_new_skips_known_and_duplicates() -> None:
     reports = [_report(1), _report(2), _report(2), _report(3)]
     assert [r.report_id for r in select_new(reports, {1})] == [2, 3]
-
-
-def test_latest_per_user_keeps_newest() -> None:
-    old = _report(1, at=NOW - timedelta(minutes=15))
-    new = _report(2, at=NOW)
-    other = _report(3, user_uuid="u-2")
-    result = latest_per_user([new, old, other])
-    assert result == {"u-1": new, "u-2": other}
-
-
-def test_should_alert_first_time() -> None:
-    assert should_alert(None, NOW, COOLDOWN) is True
-
-
-def test_should_alert_within_cooldown() -> None:
-    assert should_alert(NOW - timedelta(hours=5), NOW, COOLDOWN) is False
-
-
-def test_should_alert_after_cooldown() -> None:
-    assert should_alert(NOW - timedelta(hours=6), NOW, COOLDOWN) is True

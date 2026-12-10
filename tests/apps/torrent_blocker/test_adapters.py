@@ -52,14 +52,6 @@ async def test_save_reports_empty_no_query() -> None:
     session.execute.assert_not_awaited()
 
 
-async def test_mark_notified_upserts() -> None:
-    session = _session()
-    await PostgresTorrentReportGateway(session).mark_notified("u-1", NOW)
-    sql = str(_compiled(session))
-    assert "ON CONFLICT (user_uuid) DO UPDATE" in sql
-    session.commit.assert_not_called()
-
-
 async def test_known_ids_single_array_param() -> None:
     session = _session()
     await PostgresTorrentReportView(session).known_ids(list(range(40_000)))
@@ -70,3 +62,20 @@ async def test_known_ids_empty_no_query() -> None:
     session = _session()
     assert await PostgresTorrentReportView(session).known_ids([]) == set()
     session.execute.assert_not_awaited()
+
+
+async def test_users_since_counts_distinct_users() -> None:
+    session = _session()
+    session.execute.return_value.scalar_one = MagicMock(return_value=3)
+    assert await PostgresTorrentReportView(session).users_since(NOW) == 3
+    sql = str(_compiled(session))
+    assert "count(distinct(torrent_blocker_reports.user_uuid))" in sql
+
+
+async def test_latest_per_user_since_distinct_on_newest_first() -> None:
+    session = _session()
+    assert await PostgresTorrentReportView(session).latest_per_user_since(NOW, 10) == []
+    sql = str(_compiled(session))
+    assert "DISTINCT ON (torrent_blocker_reports.user_uuid)" in sql
+    assert "ORDER BY anon_1.reported_at DESC" in sql
+    assert "LIMIT" in sql
