@@ -116,7 +116,7 @@ class Config(BaseSettings):
         "TELEGRAM",
     ]
     reachability_points: list[ReachabilityPointConfig] = [
-        ReachabilityPointConfig(name="RU-10", host="193.233.245.212"),
+        ReachabilityPointConfig(name="RU-6", host="193.233.231.222"),
         ReachabilityPointConfig(name="RU-CASC-2", host="185.43.6.231"),
     ]
     reachability_ssh_key_path: str = "/run/secrets/probe_key"
