@@ -171,3 +171,36 @@ def test_hoster_link_only_for_http_urls() -> None:
     )
     text = format_reminder([ReminderItem(target, "blocked", None)])[0]
     assert text.endswith('Хостер: bad, bare, <a href="https://x.su/a?b=1&amp;c=2">good</a>')
+
+
+NODE_ONLY = IpTarget(
+    ip="13.143.143.74",
+    port=443,
+    sni=None,
+    tiles=(),
+    node_names=("PL-2",),
+    hosters=(("Hostoff", None),),
+)
+
+
+def test_digest_without_tiles() -> None:
+    change = IpChange(
+        NODE_ONLY,
+        None,
+        "blocked",
+        {"RU-6": "timeout", "RU-CASC-2": "timeout", "снаружи": "ok"},
+    )
+    assert format_digest([change], ["RU-6", "RU-CASC-2"]) == [
+        "🛰 Проверка блокировок: изменения\n\n"
+        "🚫 Заблокирован: 13.143.143.74\n"
+        "Ноды: PL-2\n"
+        "RU-6 ❌ · RU-CASC-2 ❌ · снаружи ✅\n"
+        "Хостер: Hostoff"
+    ]
+
+
+def test_reminder_without_tiles() -> None:
+    item = ReminderItem(NODE_ONLY, "blocked", None)
+    assert format_reminder([item]) == [
+        "🔁 Всё ещё заблокированы\n\n🚫 13.143.143.74\nНоды: PL-2\nХостер: Hostoff"
+    ]

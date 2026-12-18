@@ -114,13 +114,23 @@ restart_attempts >= max_attempts → эскалация 🚨 + стоп (бол�
 ## Блокировки IP (ТСПУ)
 
 `src/apps/reachability/`. Панель и админ-бот стоят вне РФ — `is_connected` блокировку из РФ не
-видит. Раз в `REACHABILITY_INTERVAL_SECONDS` (±`REACHABILITY_JITTER_SECONDS`) бот берёт хосты
-панели с тегами из `REACHABILITY_HOST_TAGS` (CDN, LTE/белые списки и RU-6 не проверяются),
-резолвит адреса в IP и проверяет TCP + TLS-рукопожатие на каждый IP:
+видит. Раз в `REACHABILITY_INTERVAL_SECONDS` (±`REACHABILITY_JITTER_SECONDS`) бот собирает цели:
+- хосты (плитки) панели с тегами из `REACHABILITY_HOST_TAGS` (CDN, LTE/белые списки и RU-6 не проверяются);
+- адреса всех активных нод панели, кроме `REACHABILITY_IGNORED_NODES` (служебные), — порт 443
+  (порты инбаундов 10443/8443… стоят за SNI-маршрутизатором или nginx), SNI — первый `serverNames`
+  Reality-инбаунда. Так видны и ноды, к которым пользователи напрямую не ходят (выходы каскадов,
+  PL-2 за LTE-входами). **Адрес ноды в панели — тот IP, на который реально подключаются** (у нод с
+  несколькими IP — рабочий), и выходы каскадов в конфигах входов ведут на адреса нод — иначе
+  чекер проверяет не тот IP. Выход с ufw-ограничением на 443 (PL-2) открыт для точек и прода бота.
+
+Адреса резолвятся в IP (одна проверка на IP; порт/SNI плитки важнее ноды), бот проверяет TCP +
+TLS-рукопожатие на каждый IP:
 - из точек в РФ (`REACHABILITY_POINTS`, по умолчанию RU-6 (Aeza) и RU-CASC-2 (FirstVDS) — разные сети) по SSH:
   ключ админ-бота в `authorized_keys` точки привязан к `command=` и умеет только запускать
   `/opt/samovar-probe/probe.py` (копия `src/infrastructure/reachability/probe.py`, stdlib);
 - снаружи — тем же `probe.py` локально в админ-боте.
+
+Точка не судит свой IP (RU-6 и RU-CASC-2 — ещё и ноды): его статус решают остальные точки.
 
 Здоровье точки — по контрольным адресам `REACHABILITY_CONTROL_TARGETS` (не по нашим IP, иначе
 массовая волна блокировок выглядела бы как сломанная точка). Статус IP: все здоровые RU-точки
@@ -299,6 +309,7 @@ REACHABILITY_CONFIRM_PASSES=2               # Сколько одинаковы�
 REACHABILITY_REMINDER_HOURS=6               # Напоминание «🔁 Всё ещё заблокированы» не чаще раза в N часов на IP
 REACHABILITY_POINTS=[{"name":"RU-6","host":"193.233.231.222"},{"name":"RU-CASC-2","host":"185.43.6.231"}]
 REACHABILITY_HOST_TAGS=["SELF","GEMINI","GAME","SMART","SMART_MAIN","EXIT","SERVICE","TELEGRAM"]
+REACHABILITY_IGNORED_NODES=[]               # Имена нод, чей адрес не проверять (прод: служебные RESERVE_BOT_WEB, SUPPORT_BOT, BOT_WEB_POSTGRESQL, PANEL)
 REACHABILITY_CONTROL_TARGETS=["github.com","www.microsoft.com","www.apple.com","www.cloudflare.com"]
 REACHABILITY_SSH_KEY_PATH=/run/secrets/probe_key   # + REACHABILITY_SSH_KNOWN_HOSTS_PATH, REACHABILITY_SSH_USER=root
 TORRENT_ALERTS_PAGE_SIZE=100                # Размер страницы отчётов Torrent Blocker для /torrents

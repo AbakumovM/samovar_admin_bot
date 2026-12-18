@@ -57,7 +57,7 @@ def _hoster_line(target: IpTarget) -> list[str]:
 
 
 def _target_lines(target: IpTarget) -> list[str]:
-    lines = [f"Плитки: {_format_tiles(target.tiles)}"]
+    lines = [f"Плитки: {_format_tiles(target.tiles)}"] if target.tiles else []
     if target.node_names:
         lines.append(f"Ноды: {html.escape(', '.join(target.node_names))}")
     return lines
