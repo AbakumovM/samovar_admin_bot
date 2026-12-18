@@ -18,7 +18,7 @@ from src.apps.reachability.controllers.scheduler.pass_runner import (
     run_pass,
 )
 from src.apps.reachability.domain.models import IpState
-from src.apps.reachability.domain.targets import resolve_addresses, select_hosts
+from src.apps.reachability.domain.targets import resolve_addresses, select_hosts, select_nodes
 from src.config import Config
 from src.infrastructure.reachability.ssh_runner import (
     ProbePoint,
@@ -77,7 +77,9 @@ async def execute_pass(
     hosts = await _fetch(raw_client, "/hosts")
     nodes = await _fetch(raw_client, "/nodes")
     tags = set(config.reachability_host_tags)
+    ignored_nodes = set(config.reachability_ignored_nodes)
     addresses = {str(h["address"]) for h in select_hosts(hosts, tags)}
+    addresses |= {str(n["address"]) for n in select_nodes(nodes, ignored_nodes)}
     resolved = await resolve_addresses(addresses | set(config.reachability_control_targets))
     control_targets = [
         {"ip": resolved[domain][0], "port": 443, "sni": domain}
@@ -111,6 +113,7 @@ async def execute_pass(
                 resolved=resolved,
                 control_targets=control_targets,
                 tags=tags,
+                ignored_nodes=ignored_nodes,
                 points=points,
                 run_point=run_point,
                 run_outside=run_outside,

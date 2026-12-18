@@ -24,7 +24,7 @@ HOSTS = [
         "nodes": ["u1"],
     }
 ]
-NODES = [{"uuid": "u1", "name": "NL-1"}]
+NODES = [{"uuid": "u1", "name": "NL-1", "address": IP}]
 RESOLVED = {"nl1.samovargate.com": [IP]}
 
 
@@ -32,6 +32,7 @@ class MemoryStore:
     def __init__(self, initial: dict[str, IpState] | None = None) -> None:
         self.states: dict[str, IpState] = dict(initial or {})
         self.saves = 0
+        self.last_results: dict[str, dict[str, str | None]] = {}
 
     async def get(self, ips: list[str]) -> dict[str, IpState]:
         return {ip: self.states[ip] for ip in ips if ip in self.states}
@@ -44,6 +45,7 @@ class MemoryStore:
         changed: bool,
     ) -> None:
         self.states[state.ip] = state
+        self.last_results[state.ip] = last_results
         self.saves += 1
 
 
@@ -76,11 +78,17 @@ async def _pass(
     tracker: PointTracker,
     behaviour: dict[str, tuple[str, str] | None],
     outside: Any = None,
+    *,
+    hosts: list[dict[str, Any]] | None = None,
+    nodes: list[dict[str, Any]] | None = None,
+    resolved: dict[str, list[str]] | None = None,
+    ignored_nodes: set[str] | None = None,
 ) -> PassResult:
     return await run_pass(
-        hosts=HOSTS,
-        nodes=NODES,
-        resolved=RESOLVED,
+        hosts=HOSTS if hosts is None else hosts,
+        nodes=NODES if nodes is None else nodes,
+        resolved=RESOLVED if resolved is None else resolved,
+        ignored_nodes=ignored_nodes or set(),
         control_targets=CONTROL,
         tags={"SELF"},
         points=POINTS,
@@ -219,3 +227,44 @@ async def test_no_reminder_while_status_is_changing() -> None:
     result = await _pass(store, PointTracker(), ALL_OK)
     assert result.messages == []
     assert store.states[IP].notified_at == NOW - timedelta(hours=7)
+
+
+def _node_pass_kwargs(address: str, name: str = "PL-2") -> dict[str, Any]:
+    node = {"uuid": "u2", "name": name, "address": address, "isDisabled": False}
+    return {"hosts": [], "nodes": [node], "resolved": {address: [address]}}
+
+
+async def test_node_only_ip_is_checked() -> None:
+    store, tracker = MemoryStore(), PointTracker()
+    kwargs = _node_pass_kwargs("5.6.7.8")
+    await _pass(store, tracker, BLOCKED, **kwargs)
+    second = await _pass(store, tracker, BLOCKED, **kwargs)
+    assert store.states["5.6.7.8"].status == "blocked"
+    assert "🚫 Заблокирован: 5.6.7.8" in second.messages[0]
+    assert "Ноды: PL-2" in second.messages[0]
+
+
+async def test_ignored_node_not_checked() -> None:
+    store = MemoryStore()
+    result = await _pass(
+        store, PointTracker(), BLOCKED, ignored_nodes={"PL-2"}, **_node_pass_kwargs("5.6.7.8")
+    )
+    assert result.checked == 0
+    assert store.saves == 0
+
+
+async def test_point_skips_own_ip() -> None:
+    store, tracker = MemoryStore(), PointTracker()
+    behaviour = {"RU-10": ("timeout", "ok"), "TW2": ("ok", "ok")}
+    kwargs = _node_pass_kwargs("10.0.0.1", name="RU-10-NODE")
+    await _pass(store, tracker, behaviour, **kwargs)
+    await _pass(store, tracker, behaviour, **kwargs)
+    assert store.states["10.0.0.1"].status == "ok"
+    assert store.last_results["10.0.0.1"]["RU-10"] is None
+
+
+async def test_point_own_ip_only_point_no_verdict() -> None:
+    store = MemoryStore()
+    behaviour = {"RU-10": ("ok", "ok"), "TW2": ("ok", "timeout")}
+    await _pass(store, PointTracker(), behaviour, **_node_pass_kwargs("10.0.0.1"))
+    assert store.saves == 0

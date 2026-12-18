@@ -17,7 +17,7 @@ from src.apps.reachability.domain.formatting import (
 )
 from src.apps.reachability.domain.logic import advance, is_point_healthy, observe, should_notify
 from src.apps.reachability.domain.models import IpState
-from src.apps.reachability.domain.targets import build_targets, select_hosts
+from src.apps.reachability.domain.targets import build_targets, select_hosts, select_nodes
 from src.infrastructure.reachability.ssh_runner import ProbePoint
 
 Results = list[dict[str, Any]]
@@ -108,6 +108,7 @@ async def run_pass(
     resolved: dict[str, list[str]],
     control_targets: Results,
     tags: set[str],
+    ignored_nodes: set[str],
     points: list[ProbePoint],
     run_point: RunPoint,
     run_outside: RunOutside,
@@ -118,7 +119,9 @@ async def run_pass(
     reminder_after: timedelta,
     now: datetime,
 ) -> PassResult:
-    targets = build_targets(select_hosts(hosts, tags), nodes, resolved)
+    targets = build_targets(
+        select_hosts(hosts, tags), nodes, resolved, select_nodes(nodes, ignored_nodes)
+    )
     payload = [{"ip": t.ip, "port": t.port, "sni": t.sni} for t in targets] + control_targets
     control_count = len(control_targets)
 
@@ -154,11 +157,17 @@ async def run_pass(
     if not outside_healthy or not healthy_points:
         return PassResult(checked=0, not_ok=_count_not_ok(current), skipped=True, messages=messages)
 
+    point_hosts = {p.name: p.host for p in points}
     changes: list[IpChange] = []
     reminders: list[ReminderItem] = []
     for index, target in enumerate(targets):
         outside = str(outside_results[index]["result"])
-        ru = {name: str(results[index]["result"]) for name, results in healthy_points.items()}
+        # A point probing its own IP sees it from inside — its result says nothing.
+        ru = {
+            name: str(results[index]["result"])
+            for name, results in healthy_points.items()
+            if point_hosts[name] != target.ip
+        }
         observation = observe(outside, ru)
         if observation is None:
             continue
