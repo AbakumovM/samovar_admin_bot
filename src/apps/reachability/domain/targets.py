@@ -44,11 +44,13 @@ def node_sni(node: dict[str, Any]) -> str | None:
     return None
 
 
-def _is_ipv4(ip: str) -> bool:
+def _is_probeable(ip: str) -> bool:
+    # IPv4 only, and global: probe.py on a point rejects the whole payload otherwise.
     try:
-        return ipaddress.ip_address(ip).version == 4
+        address = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    return address.version == 4 and address.is_global
 
 
 # Nodes are probed on 443: inbound ports (10443, 8443…) often sit behind an SNI router or nginx.
@@ -95,7 +97,7 @@ def build_targets(
                     entry["hosters"].add(node_hosters[str(node_uuid)])
     for node in node_targets:
         for ip in resolved.get(str(node["address"]), []):
-            if not _is_ipv4(ip):
+            if not _is_probeable(ip):
                 continue
             entry = by_ip.setdefault(
                 ip,

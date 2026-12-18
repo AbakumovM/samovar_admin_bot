@@ -11,7 +11,7 @@ from src.infrastructure.reachability.ssh_runner import ProbePoint
 
 NOW = datetime(2026, 11, 16, 12, tzinfo=UTC)
 IP = "1.2.3.4"
-POINTS = [ProbePoint("RU-10", "10.0.0.1"), ProbePoint("TW2", "10.0.0.2")]
+POINTS = [ProbePoint("RU-10", "45.1.1.1"), ProbePoint("TW2", "45.1.1.2")]
 CONTROL = [{"ip": f"9.9.9.{i}", "port": 443, "sni": f"c{i}.com"} for i in range(4)]
 HOSTS = [
     {
@@ -256,15 +256,15 @@ async def test_ignored_node_not_checked() -> None:
 async def test_point_skips_own_ip() -> None:
     store, tracker = MemoryStore(), PointTracker()
     behaviour = {"RU-10": ("timeout", "ok"), "TW2": ("ok", "ok")}
-    kwargs = _node_pass_kwargs("10.0.0.1", name="RU-10-NODE")
+    kwargs = _node_pass_kwargs("45.1.1.1", name="RU-10-NODE")
     await _pass(store, tracker, behaviour, **kwargs)
     await _pass(store, tracker, behaviour, **kwargs)
-    assert store.states["10.0.0.1"].status == "ok"
-    assert store.last_results["10.0.0.1"]["RU-10"] is None
+    assert store.states["45.1.1.1"].status == "ok"
+    assert store.last_results["45.1.1.1"]["RU-10"] is None
 
 
 async def test_point_own_ip_only_point_no_verdict() -> None:
     store = MemoryStore()
     behaviour = {"RU-10": ("ok", "ok"), "TW2": ("ok", "timeout")}
-    await _pass(store, PointTracker(), behaviour, **_node_pass_kwargs("10.0.0.1"))
+    await _pass(store, PointTracker(), behaviour, **_node_pass_kwargs("45.1.1.1"))
     assert store.saves == 0

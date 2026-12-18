@@ -205,3 +205,9 @@ def test_unresolved_node_skipped() -> None:
 def test_ipv6_node_skipped() -> None:
     node = _node("X", "2a01:e5c0::2")
     assert build_targets([], [node], {"2a01:e5c0::2": ["2a01:e5c0::2"]}, [node]) == []
+
+
+def test_private_node_ip_skipped() -> None:
+    # probe.py on a point rejects the whole payload if any IP is not global.
+    node = _node("X", "172.17.0.1")
+    assert build_targets([], [node], {"172.17.0.1": ["172.17.0.1"]}, [node]) == []
