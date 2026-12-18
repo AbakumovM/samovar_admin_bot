@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import socket
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,12 +28,43 @@ def select_hosts(hosts: list[dict[str, Any]], tags: set[str]) -> list[dict[str, 
     return [h for h in hosts if not h.get("isDisabled") and tags & set(h.get("tags") or [])]
 
 
+def select_nodes(nodes: list[dict[str, Any]], ignored: set[str]) -> list[dict[str, Any]]:
+    return [n for n in nodes if not n.get("isDisabled") and str(n["name"]) not in ignored]
+
+
+def node_sni(node: dict[str, Any]) -> str | None:
+    """First Reality serverName of the node's first Reality inbound."""
+    inbounds = (node.get("configProfile") or {}).get("activeInbounds") or []
+    for inbound in inbounds:
+        if inbound.get("security") != "reality":
+            continue
+        stream = (inbound.get("rawInbound") or {}).get("streamSettings") or {}
+        names = (stream.get("realitySettings") or {}).get("serverNames") or []
+        return str(names[0]) if names else None
+    return None
+
+
+def _is_ipv4(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip).version == 4
+    except ValueError:
+        return False
+
+
+# Nodes are probed on 443: inbound ports (10443, 8443…) often sit behind an SNI router or nginx.
+_NODE_PORT = 443
+
+
 def build_targets(
     hosts: list[dict[str, Any]],
     nodes: list[dict[str, Any]],
     resolved: dict[str, list[str]],
+    node_targets: Sequence[dict[str, Any]] = (),
 ) -> list[IpTarget]:
-    """Group hosts by resolved IP: one target per IP, listing every tile and node on it."""
+    """Group tiles and node addresses by IP: one target per IP, listing every tile and node.
+
+    A tile's port/SNI wins over a node's on a shared IP.
+    """
     node_names = {str(n["uuid"]): str(n["name"]) for n in nodes}
     node_hosters: dict[str, tuple[str, str | None]] = {}
     for n in nodes:
@@ -61,6 +93,23 @@ def build_targets(
                     entry["nodes"].add(node_names[str(node_uuid)])
                 if str(node_uuid) in node_hosters:
                     entry["hosters"].add(node_hosters[str(node_uuid)])
+    for node in node_targets:
+        for ip in resolved.get(str(node["address"]), []):
+            if not _is_ipv4(ip):
+                continue
+            entry = by_ip.setdefault(
+                ip,
+                {
+                    "port": _NODE_PORT,
+                    "sni": node_sni(node),
+                    "tiles": [],
+                    "nodes": set(),
+                    "hosters": set(),
+                },
+            )
+            entry["nodes"].add(str(node["name"]))
+            if str(node["uuid"]) in node_hosters:
+                entry["hosters"].add(node_hosters[str(node["uuid"])])
     return [
         IpTarget(
             ip=ip,

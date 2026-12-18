@@ -115,6 +115,7 @@ class Config(BaseSettings):
         "SERVICE",
         "TELEGRAM",
     ]
+    reachability_ignored_nodes: list[str] = []  # node names whose address is not probed
     reachability_points: list[ReachabilityPointConfig] = [
         ReachabilityPointConfig(name="RU-6", host="193.233.231.222"),
         ReachabilityPointConfig(name="RU-CASC-2", host="185.43.6.231"),

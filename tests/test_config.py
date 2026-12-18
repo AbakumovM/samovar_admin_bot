@@ -18,6 +18,11 @@ def test_antifraud_autoblock_defaults() -> None:
     assert config.samovarbot_internal_api_key == ""
 
 
+def test_reachability_ignored_nodes_default_empty() -> None:
+    config = Config(_env_file=None, **_base_kwargs())  # type: ignore[call-arg,arg-type]
+    assert config.reachability_ignored_nodes == []
+
+
 def test_env_example_loads() -> None:
     config = Config(_env_file=".env.example")  # type: ignore[call-arg]
     assert config.traffic_alert_thresholds_gb == [30, 50, 100, 150]
